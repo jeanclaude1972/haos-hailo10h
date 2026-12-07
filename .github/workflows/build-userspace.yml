@@ -1,0 +1,80 @@
+name: Build HailoRT + Hailo-Ollama userspace (aarch64)
+
+# Builds Hailo's open-source (MIT) runtime and LLM server for 64-bit Arm Debian trixie,
+# matching the Hailo Ollama add-on's base image, and publishes them as a release
+# "userspace-hailo<ver>". The runtime version must equal the hailo1x_pci driver version
+# loaded by the Hailo-10H Driver add-on. No firmware is included (it is not
+# redistributable); the driver add-on supplies it.
+
+on:
+  workflow_dispatch:
+    inputs:
+      hailo_version:
+        description: "Hailo version (HailoRT and hailo_model_zoo_genai tag, without v)"
+        required: true
+        default: "5.5.0"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    container: debian:trixie
+    env:
+      VER: ${{ inputs.hailo_version }}
+      PREFIX: /opt/hailo
+    steps:
+      - name: Build tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends build-essential cmake git ca-certificates \
+            pkg-config libssl-dev python3 curl file jq gh
+
+      - name: Fetch sources (tags v${{ inputs.hailo_version }})
+        run: |
+          git clone --depth 1 --branch "v$VER" https://github.com/hailo-ai/hailort.git /src/hailort
+          git clone --depth 1 --branch "v$VER" https://github.com/hailo-ai/hailo_model_zoo_genai.git /src/genai
+          echo "hailort $(git -C /src/hailort rev-parse HEAD)" > /src/commits.txt
+          echo "hailo_model_zoo_genai $(git -C /src/genai rev-parse HEAD)" >> /src/commits.txt
+          cat /src/commits.txt
+
+      - name: Build HailoRT (libhailort + hailortcli)
+        run: |
+          cmake -S /src/hailort -B /src/build-hailort -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="$PREFIX" -DHAILO_BUILD_TOOLS=ON -DHAILO_BUILD_EXAMPLES=OFF
+          cmake --build /src/build-hailort --config Release -j "$(nproc)"
+          cmake --install /src/build-hailort
+
+      - name: Build Hailo-Ollama
+        run: |
+          cmake -S /src/genai -B /src/build-genai -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="$PREFIX" -DCMAKE_INSTALL_PREFIX="$PREFIX"
+          cmake --build /src/build-genai --config Release -j "$(nproc)"
+          cmake --install /src/build-genai
+
+      - name: Package
+        run: |
+          cp /src/commits.txt "$PREFIX/"
+          cp /src/hailort/hailort/LICENSE "$PREFIX/LICENSE-hailort"
+          cp /src/genai/LICENSE "$PREFIX/LICENSE-hailo_model_zoo_genai"
+          find "$PREFIX" -type f | sort
+          file "$PREFIX/bin/hailo-ollama" "$PREFIX/bin/hailortcli"
+          rm -rf "$PREFIX/lib/cmake" "$PREFIX/include"
+          tar -C /opt -czf "/src/hailo-userspace-$VER-trixie-arm64.tar.gz" hailo
+          sha256sum "/src/hailo-userspace-$VER-trixie-arm64.tar.gz" | tee /src/sha256.txt
+
+      - name: Publish release userspace-hailo${{ inputs.hailo_version }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          REL="userspace-hailo$VER"
+          gh release delete "$REL" -R "$GITHUB_REPOSITORY" --yes --cleanup-tag 2>/dev/null || true
+          gh release create "$REL" -R "$GITHUB_REPOSITORY" --latest=false \
+            --title "HailoRT + Hailo-Ollama $VER (Debian trixie, arm64)" \
+            --notes "Built from hailo-ai/hailort v$VER and hailo-ai/hailo_model_zoo_genai v$VER (MIT). Commits: $(tr '\n' ' ' < /src/commits.txt). No firmware included.
+          sha256: \`$(cut -d' ' -f1 /src/sha256.txt)\`
+          Build log: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            "/src/hailo-userspace-$VER-trixie-arm64.tar.gz"
