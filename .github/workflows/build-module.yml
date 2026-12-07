@@ -109,6 +109,10 @@ jobs:
             [ "$got" = "$commit" ] || { echo "Driver tag $tag moved: $got != $commit"; exit 1; }
             mkdir -p "/mnt/work/haos/hailo-driver-src/$tag"
             cp -r "/mnt/work/driver-$tag/common" "/mnt/work/driver-$tag/linux" "/mnt/work/haos/hailo-driver-src/$tag/"
+            # 5.3+ builds from a Kbuild/Makefile at the repo root
+            for f in Kbuild Makefile; do
+              if [ -f "/mnt/work/driver-$tag/$f" ]; then cp "/mnt/work/driver-$tag/$f" "/mnt/work/haos/hailo-driver-src/$tag/"; fi
+            done
             git -C "/mnt/work/driver-$tag" archive --format=tar.gz --prefix="hailort-drivers-$tag/" \
               -o "/mnt/work/hailort-drivers-$tag-source.tar.gz" HEAD
           done
