@@ -43,7 +43,7 @@ jobs:
       - name: Build HailoRT (libhailort + hailortcli)
         run: |
           cmake -S /src/hailort -B /src/build-hailort -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_INSTALL_PREFIX="$PREFIX" -DHAILO_BUILD_TOOLS=ON -DHAILO_BUILD_EXAMPLES=OFF
+            -DCMAKE_INSTALL_PREFIX="$PREFIX" -DHAILO_BUILD_EXAMPLES=OFF
           cmake --build /src/build-hailort --config Release -j "$(nproc)"
           cmake --install /src/build-hailort
 
@@ -60,7 +60,7 @@ jobs:
           cp /src/hailort/hailort/LICENSE "$PREFIX/LICENSE-hailort"
           cp /src/genai/LICENSE "$PREFIX/LICENSE-hailo_model_zoo_genai"
           find "$PREFIX" -type f | sort
-          file "$PREFIX/bin/hailo-ollama" "$PREFIX/bin/hailortcli"
+          file "$PREFIX"/bin/*
           rm -rf "$PREFIX/lib/cmake" "$PREFIX/include"
           tar -C /opt -czf "/src/hailo-userspace-$VER-trixie-arm64.tar.gz" hailo
           sha256sum "/src/hailo-userspace-$VER-trixie-arm64.tar.gz" | tee /src/sha256.txt
