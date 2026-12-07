@@ -13,11 +13,13 @@
 #   3. points the kernel's firmware search path at the firmware of that Hailo version, which
 #      it publishes to /share,
 #      swaps out the stock hailo_pci (Hailo-8 driver that grabs the device and fails),
-#      and loads hailo1x_pci, which creates /dev/hailo0;
+#      resets the Hailo PCIe device (so the chip boots the firmware matching the driver,
+#      not whatever an earlier driver loaded), and loads hailo1x_pci, which creates
+#      /dev/hailo0 (5.1.1) or /dev/h1x-0 (5.3+);
 #   4. if no module fits yet (new HAOS release not built), tells you in Home Assistant
 #      and retries until one is published.
 # Switching hailo_version unloads the running driver first, which only works while nothing
-# uses /dev/hailo0: stop the Hailo Ollama add-on, change the option, restart this add-on.
+# uses the Hailo device: stop the Hailo Ollama add-on, change the option, restart this add-on.
 # Stopping the add-on leaves the driver loaded; a reboot fully reverts.
 
 set -uo pipefail
@@ -66,8 +68,27 @@ haos_version() {
   echo "$v"
 }
 
+# Device node: hailo1x_pci 5.1.1 creates /dev/hailo0; from 5.3 it is /dev/h1x-<n>.
+if [ "$HV" = "5.1.1" ]; then DEV=/dev/hailo0; else DEV=/dev/h1x-0; fi
+
 loaded_version() { cat /sys/module/hailo1x_pci/version 2>/dev/null; }
-loaded() { grep -q '^hailo1x_pci ' /proc/modules && [ -e /dev/hailo0 ] && [ "$(loaded_version)" = "$HV" ]; }
+loaded() { grep -q '^hailo1x_pci ' /proc/modules && [ -e "$DEV" ] && [ "$(loaded_version)" = "$HV" ]; }
+
+# The Hailo-10H keeps its firmware running until it is reset, and a driver refuses a chip
+# running another version's firmware ("Mismatch Driver version"). Reset the PCIe device
+# (no driver bound) so the driver about to load boots the chip with its own firmware.
+reset_chip() {
+  local d
+  for d in /sys/bus/pci/devices/*; do
+    [ "$(cat "$d/vendor" 2>/dev/null)" = "0x1e60" ] || continue
+    [ -e "$d/driver" ] && { log "not resetting $(basename "$d"): a driver is bound"; return 1; }
+    if echo 1 > "$d/reset" 2>/dev/null; then
+      log "reset Hailo device $(basename "$d") ($(cat "$d/reset_method" 2>/dev/null))"; sleep 2; return 0
+    fi
+    log "could not reset Hailo device $(basename "$d")"; return 1
+  done
+  return 1
+}
 
 # Release and cache name for a HAOS version (5.1.1 keeps the original naming).
 relname() { if [ "$HV" = "5.1.1" ]; then echo "haos-$1"; else echo "haos-$1-hailo$HV"; fi; }
@@ -130,11 +151,16 @@ load() {
     fi
     log "unloaded hailo1x_pci (switching to $HV)"
   fi
+  reset_chip
   if ! err=$(insmod "$ko" 2>&1); then
     log "insmod $ko failed: $err"; LAST_ERR="$err"; return 1
   fi
-  for _ in $(seq 1 30); do [ -e /dev/hailo0 ] && return 0; sleep 1; done
-  LAST_ERR="module loaded but /dev/hailo0 did not appear"; log "$LAST_ERR"
+  for _ in $(seq 1 30); do [ -e "$DEV" ] && return 0; sleep 1; done
+  LAST_ERR="module loaded but $DEV did not appear"
+  if dmesg | tail -40 | grep -q 'Mismatch Driver version'; then
+    LAST_ERR="$LAST_ERR: the chip is still running another version's firmware; reboot the host"
+  fi
+  log "$LAST_ERR"
   rmmod hailo1x_pci 2>/dev/null   # so the next candidate can load
   return 1
 }
@@ -152,7 +178,7 @@ while true; do
 
   if loaded; then
     if [ "$STATE" = waiting ] || [ "$STATE" = failed ]; then
-      notify "AI HAT+2 online" "Hailo-10H driver $HV loaded for HAOS $VER (kernel $KR). /dev/hailo0 is up."
+      notify "AI HAT+2 online" "Hailo-10H driver $HV loaded for HAOS $VER (kernel $KR). $DEV is up."
     fi
     STATE=online
     # Keep the module for this release cached, so a later reboot needs no download.
@@ -187,11 +213,11 @@ while true; do
   fi
 
   if [ -n "$OK" ]; then
-    log "OK: /dev/hailo0 is up ($OK)"
+    log "OK: $DEV is up ($OK)"
     dmesg | grep -iE 'hailo1x' | tail -4
     FRESH="$(dirname "$OK")/.fresh"
     if [ "$STATE" = waiting ] || [ "$STATE" = failed ] || [ -f "$FRESH" ]; then
-      notify "AI HAT+2 online" "Hailo-10H driver $HV loaded for HAOS $VER (kernel $KR). /dev/hailo0 is up."
+      notify "AI HAT+2 online" "Hailo-10H driver $HV loaded for HAOS $VER (kernel $KR). $DEV is up."
     fi
     rm -f "$FRESH"
     STATE=online

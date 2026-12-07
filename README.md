@@ -10,15 +10,25 @@ This repo makes the Hailo-10H work on **stock HAOS**, without a custom OS image:
 - **`.github/workflows/build-module.yml`** watches HAOS releases (stable and release
   candidates). For each new one it builds the `rpi5_64` kernel from that exact HAOS tag
   in HAOS's own builder container, compiles Hailo's `hailo1x_pci` driver
-  ([hailo-ai/hailort-drivers](https://github.com/hailo-ai/hailort-drivers) `v5.1.1`,
-  pinned by commit) against it, and publishes the module as release `haos-<version>`.
+  ([hailo-ai/hailort-drivers](https://github.com/hailo-ai/hailort-drivers) `v5.1.1` and
+  `v5.5.0`, pinned by commit) against it, and publishes release `haos-<version>` (5.1.1)
+  and `haos-<version>-hailo5.5.0`.
 - **`addon/hailo10h_driver/`** is a local add-on that, at boot, downloads the module for
   the running HAOS release (sha256 and kernel string verified), loads the firmware and
-  the driver, and creates `/dev/hailo0`. If a new HAOS release isn't built yet, it
-  posts a notification in Home Assistant and retries until the module is published.
+  the driver, and creates the device: `/dev/hailo0` with 5.1.1, `/dev/h1x-0` with 5.5.0
+  (option `hailo_version`). If a new HAOS release isn't built yet, it posts a
+  notification in Home Assistant and retries until the module is published.
 
 Status: working on a Raspberry Pi 5 with AI HAT+ 2 on HAOS 18.5 (kernel
-`6.18.59-haos-raspi`): full firmware load, `/dev/hailo0` created.
+`6.18.59-haos-raspi`) with both 5.1.1 and 5.5.0: full firmware load, device created.
+
+### Switching Hailo versions
+
+The userspace (HailoRT) must match the driver version exactly. To switch: stop whatever
+uses the device, set `hailo_version`, restart the add-on. The add-on resets the Hailo PCIe
+device before loading the driver, because the chip keeps running the previous version's
+firmware otherwise and the new driver refuses it ("Mismatch Driver version"). Switching
+back works the same way.
 
 ## Why a module per HAOS release
 
@@ -30,7 +40,8 @@ HAOS doesn't require signed modules, which is what makes this possible at all.
 
 1. Copy `addon/hailo10h_driver/` to the HAOS local add-ons folder (`/addons` or
    `/local_apps`, depending on your SSH add-on).
-2. Put the Hailo-10H **5.1.1** firmware into `addon/hailo10h_driver/firmware/`
+2. Put the Hailo-10H firmware for each version you use into
+   `addon/hailo10h_driver/firmware/<version>/`
    (see [firmware/README.md](addon/hailo10h_driver/firmware/README.md); it is not
    redistributable, so it is not in this repo).
 3. In Home Assistant: Settings → Add-ons → Add-on store → ⋮ → Check for updates, then

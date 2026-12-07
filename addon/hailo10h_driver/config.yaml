@@ -1,9 +1,9 @@
 name: Hailo-10H Driver
-version: "2026.12.1"
+version: "2026.12.2"
 slug: hailo10h_driver
 description: >-
   Loads the Hailo-10H (Raspberry Pi AI HAT+ 2) hailo1x_pci kernel module and its
-  firmware on Home Assistant OS, creating /dev/hailo0. Fetches the module built for
+  firmware on Home Assistant OS, creating /dev/hailo0 (5.1.1) or /dev/h1x-0 (5.5). Fetches the module built for
   the running HAOS release, so OS updates need no manual rebuild.
 url: https://github.com/jeanclaude1972/haos-hailo10h
 arch:
