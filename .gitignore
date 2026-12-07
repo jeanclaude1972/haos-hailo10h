@@ -11,3 +11,6 @@ driver-src/
 .gcp_project
 sup_ws.py
 .DS_Store
+
+# Local-only add-ons containing Hailo binaries
+local-addons/
