@@ -1,6 +1,6 @@
 # Proprietary Hailo firmware: never commit
-firmware/
-addon/hailo10h_driver/firmware/hailo/
+/firmware/
+addon/hailo10h_driver/firmware/*/
 # Local build outputs and bundled modules (published as GitHub releases instead)
 out-*/
 addon/hailo10h_driver/bundled/*

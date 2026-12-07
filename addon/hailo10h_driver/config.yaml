@@ -1,5 +1,5 @@
 name: Hailo-10H Driver
-version: "2026.11.4"
+version: "2026.12.1"
 slug: hailo10h_driver
 description: >-
   Loads the Hailo-10H (Raspberry Pi AI HAT+ 2) hailo1x_pci kernel module and its
@@ -25,8 +25,10 @@ map:
     read_only: false
 options:
   repo: jeanclaude1972/haos-hailo10h
+  hailo_version: "5.1.1"
   retry_minutes: 30
 schema:
   repo: str
+  hailo_version: list(5.1.1|5.5.0)
   retry_minutes: int(5,1440)
   notify_service: str?
